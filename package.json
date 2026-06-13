@@ -1,0 +1,22 @@
+{
+  "name": "jsx-viewer",
+  "version": "1.0.0",
+  "description": "JSX File Viewer - Open any JSX file and see the UI",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --linux AppImage"
+  },
+  "devDependencies": {
+    "electron": "^28.0.0",
+    "electron-builder": "^24.0.0"
+  },
+  "build": {
+    "appId": "com.jsxviewer.app",
+    "productName": "JSX Viewer",
+    "linux": {
+      "target": "AppImage",
+      "category": "Development"
+    }
+  }
+}

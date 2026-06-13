@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>JSX Viewer</title>
+  <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: 'Segoe UI', sans-serif; background: #0f0f13; color: #e0e0e0; height: 100vh; display: flex; flex-direction: column; }
+    #topbar { display: flex; align-items: center; gap: 12px; padding: 10px 18px; background: #1a1a24; border-bottom: 1px solid #2a2a3a; flex-shrink: 0; }
+    #topbar h1 { font-size: 15px; font-weight: 600; color: #7c6af7; letter-spacing: 0.5px; }
+    #openBtn { display: flex; align-items: center; gap: 7px; background: #7c6af7; color: #fff; border: none; padding: 7px 16px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; transition: background 0.2s; }
+    #openBtn:hover { background: #6355d4; }
+    #fileName { font-size: 12px; color: #888; margin-left: auto; font-style: italic; }
+    #main { flex: 1; display: flex; overflow: hidden; }
+    #previewPane { flex: 1; overflow: auto; background: #ffffff; position: relative; }
+    #preview { min-height: 100%; padding: 20px; }
+    #emptyState { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: #0f0f13; color: #555; }
+    #emptyState svg { opacity: 0.4; }
+    #emptyState p { font-size: 14px; }
+    #emptyState span { font-size: 12px; color: #444; }
+    #errorBox { display: none; margin: 20px; padding: 16px 20px; background: #2a1010; border: 1px solid #6b2020; border-radius: 10px; color: #f87171; font-size: 13px; font-family: monospace; white-space: pre-wrap; }
+    #codePane { width: 0; overflow: hidden; transition: width 0.3s ease; background: #12121a; border-left: 1px solid #2a2a3a; }
+    #codePane.open { width: 400px; }
+    #codeContent { padding: 16px; font-family: monospace; font-size: 12px; color: #a0a0c0; white-space: pre; overflow: auto; height: 100%; }
+    #toggleCode { background: transparent; border: 1px solid #2a2a3a; color: #888; padding: 6px 12px; border-radius: 6px; font-size: 12px; cursor: pointer; transition: all 0.2s; }
+    #toggleCode:hover { border-color: #7c6af7; color: #7c6af7; }
+    .tag { background: #1e1e2e; padding: 2px 8px; border-radius: 4px; font-size: 11px; color: #7c6af7; }
+  </style>
+</head>
+<body>
+
+<div id="topbar">
+  <h1>⚛ JSX Viewer</h1>
+  <button id="openBtn">
+    <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+      <path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/>
+    </svg>
+    JSX File খোলো
+  </button>
+  <button id="toggleCode">&#60;/&#62; Code</button>
+  <span id="fileName" class="tag" style="display:none"></span>
+</div>
+
+<div id="main">
+  <div id="previewPane">
+    <div id="emptyState">
+      <svg width="64" height="64" fill="none" stroke="#7c6af7" stroke-width="1.5" viewBox="0 0 24 24">
+        <path d="M13 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V9z"/>
+        <polyline points="13 2 13 9 20 9"/>
+        <path d="M10 13l-2 2 2 2M14 13l2 2-2 2"/>
+      </svg>
+      <p>কোনো JSX file select করা হয়নি</p>
+      <span>উপরের বাটনে ক্লিক করে JSX file খোলো</span>
+    </div>
+    <div id="errorBox"></div>
+    <div id="preview"></div>
+  </div>
+  <div id="codePane">
+    <div id="codeContent"></div>
+  </div>
+</div>
+
+<script>
+  const { ipcRenderer } = require('electron')
+
+  const openBtn = document.getElementById('openBtn')
+  const preview = document.getElementById('preview')
+  const emptyState = document.getElementById('emptyState')
+  const errorBox = document.getElementById('errorBox')
+  const fileNameEl = document.getElementById('fileName')
+  const toggleCodeBtn = document.getElementById('toggleCode')
+  const codePane = document.getElementById('codePane')
+  const codeContent = document.getElementById('codeContent')
+
+  let codeOpen = false
+
+  toggleCodeBtn.onclick = () => {
+    codeOpen = !codeOpen
+    codePane.classList.toggle('open', codeOpen)
+    toggleCodeBtn.style.color = codeOpen ? '#7c6af7' : ''
+    toggleCodeBtn.style.borderColor = codeOpen ? '#7c6af7' : ''
+  }
+
+  function stripImportsAndExports(code) {
+    return code
+      // import React from 'react' → remove
+      .replace(/^import\s+.*?from\s+['"][^'"]+['"]\s*;?\s*$/gm, '')
+      // import { useState } from 'react' → remove
+      .replace(/^import\s+\{[^}]*\}\s+from\s+['"][^'"]+['"]\s*;?\s*$/gm, '')
+      // import * as X from '...' → remove
+      .replace(/^import\s+\*\s+as\s+\w+\s+from\s+['"][^'"]+['"]\s*;?\s*$/gm, '')
+      // export default ComponentName → keep just the name reference
+      .replace(/^export\s+default\s+(\w+)\s*;?\s*$/gm, '__EXPORT_DEFAULT__ = $1;')
+      // export default function/class → keep as function/class
+      .replace(/^export\s+default\s+(function|class)\s+/gm, '$1 ')
+      // export const/function → just remove export keyword
+      .replace(/^export\s+(const|let|var|function|class)\s+/gm, '$1 ')
+  }
+
+  openBtn.onclick = async () => {
+    const result = await ipcRenderer.invoke('open-file')
+    if (!result) return
+
+    const { code, fileName } = result
+
+    fileNameEl.textContent = fileName
+    fileNameEl.style.display = 'inline'
+    codeContent.textContent = code
+    emptyState.style.display = 'none'
+    errorBox.style.display = 'none'
+    preview.innerHTML = ''
+
+    try {
+      // Strip imports/exports first
+      const cleaned = stripImportsAndExports(code)
+
+      // Transform JSX → JS
+      const transformed = Babel.transform(cleaned, {
+        presets: ['react'],
+        filename: fileName
+      }).code
+
+      // Run inside a safe scope with React hooks available
+      const runCode = `
+        (function() {
+          const { useState, useEffect, useRef, useCallback, useMemo, useContext, createContext, useReducer, Fragment } = React;
+
+          let __EXPORT_DEFAULT__ = null;
+
+          ${transformed}
+
+          // Find component to render
+          let ComponentToRender = __EXPORT_DEFAULT__;
+
+          if (!ComponentToRender) {
+            // Try last function/class defined
+            const matches = ${JSON.stringify(cleaned)}.match(/(?:function|class)\\s+(\\w+)/g);
+            if (matches && matches.length > 0) {
+              const lastName = matches[matches.length - 1].split(/\\s+/)[1];
+              try { ComponentToRender = eval(lastName); } catch(e) {}
+            }
+          }
+
+          if (ComponentToRender && typeof ComponentToRender === 'function') {
+            const root = ReactDOM.createRoot(document.getElementById('preview'));
+            root.render(React.createElement(ComponentToRender));
+          } else {
+            document.getElementById('preview').innerHTML = '<div style="padding:20px;color:#e00">Component খুঁজে পাওয়া যায়নি।<br><small>JSX file এ <b>export default</b> আছে কিনা দেখো।</small></div>';
+          }
+        })();
+      `
+
+      eval(runCode)
+
+    } catch (err) {
+      errorBox.style.display = 'block'
+      errorBox.textContent = '❌ Error:\n' + err.message
+      preview.innerHTML = ''
+    }
+  }
+</script>
+</body>
+</html>
